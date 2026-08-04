@@ -7,8 +7,19 @@
 # Safe to re-run on a schedule (cron): existing mirrors are just triggered
 # to sync instead of being recreated.
 #
+# Auth (one of the following two methods):
+#
+#   1. Personal access token
+#        GITHUB_TOKEN                GitHub PAT with "repo" scope
+#
+#   2. GitHub App installation (used automatically when GITHUB_TOKEN is unset)
+#        GITHUB_APP_ID                App ID of the GitHub App
+#        GITHUB_APP_PRIVATE_KEY       PEM-encoded private key contents
+#        GITHUB_APP_PRIVATE_KEY_PATH  ...or a path to the .pem file instead
+#        GITHUB_APP_INSTALLATION_ID   Installation ID (optional; auto-detected
+#                                      for GITHUB_OWNER if omitted)
+#
 # Required env vars:
-#   GITHUB_TOKEN     GitHub PAT with "repo" scope (needed to see/clone private repos)
 #   FORGEJO_TOKEN    Forgejo API token with repo:read+write scope
 #
 # Optional env vars (defaults shown):
@@ -38,7 +49,6 @@ for arg in "$@"; do
   esac
 done
 
-: "${GITHUB_TOKEN:?GITHUB_TOKEN env var is required}"
 : "${FORGEJO_TOKEN:?FORGEJO_TOKEN env var is required}"
 
 for bin in curl jq; do
@@ -50,6 +60,78 @@ FJ_API="${FORGEJO_URL%/}/api/v1"
 
 log()  { printf '%s\n' "$*" >&2; }
 note() { log "  -> $*"; }
+
+# ---------- GitHub auth ----------
+# Falls back to a GitHub App installation token when GITHUB_TOKEN isn't set.
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+github_app_jwt() {
+  command -v openssl >/dev/null 2>&1 || { echo "Missing required dependency: openssl (needed for GITHUB_APP_* auth)" >&2; exit 1; }
+
+  local key_file cleanup_key=false
+  if [ -n "${GITHUB_APP_PRIVATE_KEY_PATH:-}" ]; then
+    key_file="$GITHUB_APP_PRIVATE_KEY_PATH"
+  elif [ -n "${GITHUB_APP_PRIVATE_KEY:-}" ]; then
+    key_file="$(mktemp)"
+    cleanup_key=true
+    # Support keys stored with literal "\n" (common in env-var/secret stores).
+    printf '%s' "$GITHUB_APP_PRIVATE_KEY" | sed 's/\\n/\n/g' > "$key_file"
+    chmod 600 "$key_file"
+  else
+    echo "GITHUB_APP_PRIVATE_KEY or GITHUB_APP_PRIVATE_KEY_PATH is required for GitHub App auth" >&2
+    exit 1
+  fi
+
+  local now iat exp header payload signing_input signature
+  now="$(date +%s)"
+  iat=$((now - 60))       # allow for clock drift
+  exp=$((now + 570))      # GitHub caps JWT lifetime at 10 minutes
+  header='{"alg":"RS256","typ":"JWT"}'
+  payload="$(jq -n --argjson iat "$iat" --argjson exp "$exp" --arg iss "$GITHUB_APP_ID" \
+    '{iat: $iat, exp: $exp, iss: $iss}')"
+  signing_input="$(printf '%s' "$header" | b64url).$(printf '%s' "$payload" | b64url)"
+  signature="$(printf '%s' "$signing_input" | openssl dgst -sha256 -sign "$key_file" | b64url)"
+
+  [ "$cleanup_key" = true ] && rm -f "$key_file"
+
+  printf '%s.%s' "$signing_input" "$signature"
+}
+
+github_app_installation_token() {
+  local jwt="$1"
+  local installation_id="${GITHUB_APP_INSTALLATION_ID:-}"
+
+  if [ -z "$installation_id" ]; then
+    note "GITHUB_APP_INSTALLATION_ID not set -> looking up installation for '${GITHUB_OWNER}'"
+    installation_id="$(curl -sS -H "Authorization: Bearer ${jwt}" -H "Accept: application/vnd.github+json" \
+      "${GH_API}/app/installations" | jq -r --arg owner "$GITHUB_OWNER" \
+      '.[] | select(.account.login == $owner) | .id' | head -n1)"
+    if [ -z "$installation_id" ]; then
+      echo "Could not find a GitHub App installation for owner '${GITHUB_OWNER}'" >&2
+      exit 1
+    fi
+  fi
+
+  local resp token
+  resp="$(curl -sS -X POST -H "Authorization: Bearer ${jwt}" -H "Accept: application/vnd.github+json" \
+    "${GH_API}/app/installations/${installation_id}/access_tokens")"
+  token="$(echo "$resp" | jq -r '.token // empty')"
+  if [ -z "$token" ]; then
+    echo "Failed to obtain GitHub App installation token: $(echo "$resp" | jq -r '.message // .')" >&2
+    exit 1
+  fi
+  printf '%s' "$token"
+}
+
+if [ -z "${GITHUB_TOKEN:-}" ]; then
+  if [ -n "${GITHUB_APP_ID:-}" ]; then
+    log "GITHUB_TOKEN not set -> authenticating as GitHub App ${GITHUB_APP_ID}"
+    GITHUB_TOKEN="$(github_app_installation_token "$(github_app_jwt)")"
+  else
+    echo "Either GITHUB_TOKEN or GITHUB_APP_ID (+ GITHUB_APP_PRIVATE_KEY[_PATH]) must be set" >&2
+    exit 1
+  fi
+fi
 
 gh_curl() {
   curl -sS -H "Authorization: token ${GITHUB_TOKEN}" \
