@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["apps/*", "crates/*"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Unlicense"
+repository = "https://github.com/mbround18/gh-to-forgejo"
+
+[workspace.dependencies]
+gh-to-forgejo-core = { path = "crates/core" }
+gh-to-forgejo-github = { path = "crates/github" }
+gh-to-forgejo-forgejo = { path = "crates/forgejo" }

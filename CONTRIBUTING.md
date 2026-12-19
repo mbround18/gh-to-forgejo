@@ -1,45 +1,63 @@
 # Contributing
 
-Thanks for taking a look. This is a small, single-file shell script, so the
-bar for contributing is low and the process is simple.
+## Setup
 
-## Getting started
+You need a stable Rust toolchain (edition 2024, Rust 1.100+). Optional:
+`cargo-sweep` (`cargo install cargo-sweep --locked`) for `make gc`.
 
-1. Fork the repo and clone your fork.
-2. Make sure `bash`, `curl`, `jq`, and `shellcheck` are available locally.
-3. Make your change to `sync.sh`.
-4. Run `shellcheck sync.sh` and fix anything it flags.
-5. Test with `--dry-run` against real (or throwaway) GitHub/Forgejo tokens
-   to confirm the script does what you expect before it makes any changes.
-6. Open a pull request.
+```bash
+make check   # fmt-check, clippy (-D warnings), tests: what CI runs
+make test    # just the tests
+make help    # every target
+```
 
-## Guidelines
+`make build` runs `gc` first, which prunes stale `target/` output and caps
+Docker's build cache; it never fails the build.
 
-- Keep it a single portable shell script — no build step, no extra runtime
-  dependencies beyond `curl` and `jq`.
-- Prefer `set -euo pipefail`-safe patterns; don't let one failed repo abort
-  the whole run unless that's genuinely the right behavior.
-- Preserve idempotency: re-running the script must never duplicate or
-  corrupt existing mirrors.
-- Match the existing logging style (`log` / `note`) so output stays
-  readable.
-- Update `README.md` if you add or change an environment variable, flag, or
-  behavior.
+## Layout
 
-## Reporting issues
+Ports and adapters: the core decides, adapters talk HTTP, the binary wires
+them up.
 
-Open a GitHub issue with:
+| Path                 | What it is                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| `crates/core`        | `Source` and `Target` traits, `Options`, `run()` and its `Report`. No I/O.            |
+| `crates/github`      | `Source` for GitHub: PAT (`/user/repos`) or GitHub App (`/installation/repositories`) |
+| `crates/forgejo`     | `Target` for Forgejo: repo state, `mirror-sync`, `repos/migrate`                      |
+| `apps/gh-to-forgejo` | CLI: clap flags, secrets via `mbr-config`, logs via `mbr-telemetry`                   |
 
-- What you ran (command + relevant env vars, redacting tokens)
-- What you expected to happen
-- What actually happened, including any error output
+To mirror from somewhere else (GitLab, say), add a crate implementing
+`Source`; the core and Forgejo adapter don't change.
 
-## Code of conduct
+## Decisions
 
-Be respectful, be constructive, assume good faith. That's it.
+- **One repo failing never stops the run.** Each outcome lands in the
+  report; the exit code is 1 if any failed.
+- **Existing non-mirror repos are never touched.** The state comes from
+  Forgejo's `mirror` flag, not from whether a sync call happens to fail.
+- **No short-lived credential is stored with a mirror.** A GitHub App
+  installation token expires in an hour; private repos need
+  `MIRROR_GITHUB_TOKEN` (or a PAT `GITHUB_TOKEN`) or they're skipped.
+- **Public mirrors store no credential.**
+- **Archived repos are skipped by default**: they don't change, and the
+  shell version's habit of mirroring them made every run longer.
+- Shared crates (`mbr-config`, `mbr-telemetry`) come from
+  `github.com/mbround18/mbround18-shared` by tag. Missing features go
+  upstream, not into this repo.
+
+## Tests
+
+Deterministic and offline. The core is tested with in-memory fakes; each
+adapter against an `axum` server on `127.0.0.1:0` that plays GitHub or
+Forgejo. `crates/github/tests/fixtures/test-only-app-key.pem` is a
+throwaway key generated for those tests; it signs nothing real.
+
+## Pull requests
+
+Keep them focused, run `make check`, and update `README.md` or
+`docs/guides/` when a flag, variable or behaviour changes.
 
 ## License
 
 By contributing, you agree that your contributions are released into the
-public domain under the [Unlicense](LICENSE), same as the rest of the
-project.
+public domain under the [Unlicense](LICENSE).

@@ -1,0 +1,12 @@
+[package]
+name = "gh-to-forgejo-core"
+description = "Decides which GitHub repos to mirror into Forgejo; transports live in adapters"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["macros", "rt"] }

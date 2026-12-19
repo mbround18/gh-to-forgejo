@@ -1,0 +1,29 @@
+# Nightly: mirror every GitHub repo into this Forgejo as a pull mirror.
+# Runs on the Forgejo runner. Repository secrets (Settings -> Actions ->
+# Secrets; names can't start with GITHUB_ or FORGEJO_):
+#   FJ_MIRROR_TOKEN  Forgejo token: write:repository, read:user
+#   GH_MIRROR_PAT    GitHub fine-grained PAT, read-only Contents + Metadata on
+#                    all repos; lists repos and is stored with private mirrors
+name: Sync GitHub mirrors
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: docker
+    container:
+      image: rust:1-bookworm
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Build
+        run: cargo build --release --locked -p gh-to-forgejo
+      - name: Sync
+        env:
+          FORGEJO_URL: ${{ github.server_url }}
+          FORGEJO_TOKEN: ${{ secrets.FJ_MIRROR_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GH_MIRROR_PAT }}
+          GH_TO_FORGEJO_LOG: info
+        run: ./target/release/gh-to-forgejo

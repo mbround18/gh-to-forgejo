@@ -1,0 +1,21 @@
+[package]
+name = "gh-to-forgejo"
+description = "Mirror every GitHub repo you own into Forgejo as a pull mirror"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+gh-to-forgejo-core.workspace = true
+gh-to-forgejo-github.workspace = true
+gh-to-forgejo-forgejo.workspace = true
+clap = { version = "4.6.10", features = ["derive", "env"] }
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }
+secrecy = "0.10.3"
+tracing = "0.1.45"
+anyhow = "1.0.105"
+mbr-config = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.3.0", version = "0.3.0" }
+mbr-telemetry = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.3.0", version = "0.3.0" }
