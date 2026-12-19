@@ -49,6 +49,10 @@ struct Cli {
     /// Repo names to leave out (comma-separated).
     #[arg(long, env = "EXCLUDE", value_delimiter = ',')]
     exclude: Vec<String>,
+    /// Keep Actions on for new mirrors. By default they're turned off unless
+    /// the repo has `.forgejo/workflows` (its `.github/workflows` are GitHub CI).
+    #[arg(long, env = "MIRROR_ACTIONS")]
+    mirror_actions: bool,
     /// Report what would happen without changing Forgejo.
     #[arg(long)]
     dry_run: bool,
@@ -96,7 +100,8 @@ fn clients(cli: &Cli) -> anyhow::Result<(GitHub, Forgejo)> {
             forgejo_token,
             clone_token,
             &cli.mirror_interval,
-        ),
+        )
+        .with_mirror_actions(cli.mirror_actions),
     ))
 }
 

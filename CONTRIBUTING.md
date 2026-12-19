@@ -39,6 +39,12 @@ To mirror from somewhere else (GitLab, say), add a crate implementing
   installation token expires in an hour; private repos need
   `MIRROR_GITHUB_TOKEN` (or a PAT `GITHUB_TOKEN`) or they're skipped.
 - **Public mirrors store no credential.**
+- **New mirrors get Actions turned off** unless they carry
+  `.forgejo/workflows`. Forgejo fires `push` workflows on every mirror sync
+  and, when there's no `.forgejo/workflows`, runs `.github/workflows`: GitHub
+  CI that fails on a Forgejo runner (no `gh`, Docker or Rust; the job token
+  is a Forgejo one). `--mirror-actions` opts out. Existing mirrors are left
+  as they are.
 - **Archived repos are skipped by default**: they don't change, and the
   shell version's habit of mirroring them made every run longer.
 - Shared crates (`mbr-config`, `mbr-telemetry`) come from

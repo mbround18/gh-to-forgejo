@@ -19,6 +19,8 @@ Each run, for every repo the GitHub user owns:
 
 - **missing on Forgejo:** created as a pull mirror, keeping visibility,
   description, wiki, issues, labels, milestones, PRs, releases and LFS;
+- **new mirrors get Actions turned off** unless the repo has
+  `.forgejo/workflows`, so Forgejo doesn't rerun GitHub CI on every sync;
 - **already a mirror:** synced now (Forgejo also re-pulls every
   `MIRROR_INTERVAL`);
 - **exists but isn't a mirror:** left alone;
@@ -29,19 +31,20 @@ configuration error.
 
 ## Configuration
 
-| Variable              | Flag                 | Default                  | Meaning                                              |
-| --------------------- | -------------------- | ------------------------ | ---------------------------------------------------- |
-| `FORGEJO_TOKEN`       |                      | required                 | Forgejo API token                                    |
-| `GITHUB_TOKEN`        |                      | required\*               | GitHub PAT that lists your repos                     |
-| `MIRROR_GITHUB_TOKEN` |                      | `GITHUB_TOKEN`           | Long-lived read-only PAT stored with private mirrors |
-| `GITHUB_OWNER`        | `--github-owner`     | `mbround18`              | Whose repos to mirror                                |
-| `FORGEJO_URL`         | `--forgejo-url`      | `https://git.boop.ninja` | Forgejo base URL                                     |
-| `FORGEJO_OWNER`       | `--forgejo-owner`    | `mbround18`              | User or org that owns the mirrors                    |
-| `MIRROR_INTERVAL`     | `--mirror-interval`  | `8h`                     | How often Forgejo re-pulls new mirrors               |
-| `INCLUDE_FORKS`       | `--include-forks`    | off                      | Mirror forks too                                     |
-| `INCLUDE_ARCHIVED`    | `--include-archived` | off                      | Mirror archived repos too                            |
-| `EXCLUDE`             | `--exclude`          | none                     | Comma-separated repo names to skip                   |
-| `GH_TO_FORGEJO_LOG`   |                      | `info`                   | Log filter (`RUST_LOG` syntax)                       |
+| Variable              | Flag                 | Default                  | Meaning                                                                                    |
+| --------------------- | -------------------- | ------------------------ | ------------------------------------------------------------------------------------------ |
+| `FORGEJO_TOKEN`       |                      | required                 | Forgejo API token                                                                          |
+| `GITHUB_TOKEN`        |                      | required\*               | GitHub PAT that lists your repos                                                           |
+| `MIRROR_GITHUB_TOKEN` |                      | `GITHUB_TOKEN`           | Long-lived read-only PAT stored with private mirrors                                       |
+| `GITHUB_OWNER`        | `--github-owner`     | `mbround18`              | Whose repos to mirror                                                                      |
+| `FORGEJO_URL`         | `--forgejo-url`      | `https://git.boop.ninja` | Forgejo base URL                                                                           |
+| `FORGEJO_OWNER`       | `--forgejo-owner`    | `mbround18`              | User or org that owns the mirrors                                                          |
+| `MIRROR_INTERVAL`     | `--mirror-interval`  | `8h`                     | How often Forgejo re-pulls new mirrors                                                     |
+| `INCLUDE_FORKS`       | `--include-forks`    | off                      | Mirror forks too                                                                           |
+| `INCLUDE_ARCHIVED`    | `--include-archived` | off                      | Mirror archived repos too                                                                  |
+| `EXCLUDE`             | `--exclude`          | none                     | Comma-separated repo names to skip                                                         |
+| `MIRROR_ACTIONS`      | `--mirror-actions`   | off                      | Keep Actions on for new mirrors (otherwise only repos with `.forgejo/workflows` keep them) |
+| `GH_TO_FORGEJO_LOG`   |                      | `info`                   | Log filter (`RUST_LOG` syntax)                                                             |
 
 Every token also works as `NAME_FILE` (a path) or `NAME_BASE64`.
 

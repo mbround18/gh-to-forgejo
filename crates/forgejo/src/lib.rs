@@ -15,6 +15,9 @@ pub struct Forgejo {
     /// fetch, so it must outlive this run (a PAT, never a 1-hour App token).
     clone_token: Option<SecretString>,
     mirror_interval: String,
+    /// Leave Actions on for new mirrors. Off by default: a mirror's
+    /// `.github/workflows` are GitHub CI and fail on a Forgejo runner.
+    mirror_actions: bool,
 }
 
 impl Forgejo {
@@ -35,6 +38,47 @@ impl Forgejo {
             token,
             clone_token,
             mirror_interval: mirror_interval.into(),
+            mirror_actions: false,
+        }
+    }
+
+    /// Keep Actions enabled on every new mirror, not only on repos that
+    /// carry `.forgejo/workflows`.
+    pub fn with_mirror_actions(mut self, enabled: bool) -> Self {
+        self.mirror_actions = enabled;
+        self
+    }
+
+    /// New mirrors keep Actions only when they bring Forgejo workflows;
+    /// otherwise Forgejo would run their GitHub CI on every sync.
+    async fn settle_actions(&self, name: &str) -> Result<(), Error> {
+        if self.mirror_actions {
+            return Ok(());
+        }
+        let response = self
+            .authed(self.http.get(format!(
+                "{}/contents/.forgejo/workflows",
+                self.repo_url(name)
+            )))
+            .send()
+            .await
+            .map_err(|e| transport("check .forgejo/workflows", e))?;
+        match response.status() {
+            s if s.is_success() => Ok(()),
+            StatusCode::NOT_FOUND => {
+                let response = self
+                    .authed(self.http.patch(self.repo_url(name)))
+                    .json(&serde_json::json!({ "has_actions": false }))
+                    .send()
+                    .await
+                    .map_err(|e| transport("disable Actions", e))?;
+                if response.status().is_success() {
+                    Ok(())
+                } else {
+                    Err(failure("disable Actions", response).await)
+                }
+            }
+            _ => Err(failure("check .forgejo/workflows", response).await),
         }
     }
 
@@ -181,11 +225,12 @@ impl Target for Forgejo {
             .send()
             .await
             .map_err(|e| transport("migrate", e))?;
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            Err(failure("migrate", response).await)
+        if !response.status().is_success() {
+            return Err(failure("migrate", response).await);
         }
+        self.settle_actions(&request.name)
+            .await
+            .map_err(|e| Error(format!("created, but {e}")))
     }
 }
 
@@ -204,6 +249,7 @@ mod tests {
         migrations: Vec<Value>,
         synced: Vec<String>,
         auth: Vec<String>,
+        patched: Vec<(String, Value)>,
     }
 
     type Shared = Arc<Mutex<Seen>>;
@@ -223,6 +269,23 @@ mod tests {
                 Json(json!({"message": "db down"})),
             ),
             _ => (S::NOT_FOUND, Json(json!({"message": "not found"}))),
+        }
+    }
+
+    async fn patch_repo(
+        State(seen): State<Shared>,
+        Path((_, name)): Path<(String, String)>,
+        Json(body): Json<Value>,
+    ) -> (S, Json<Value>) {
+        seen.lock().unwrap().patched.push((name, body));
+        (S::OK, Json(json!({})))
+    }
+
+    async fn workflows(Path((_, name)): Path<(String, String)>) -> (S, Json<Value>) {
+        if name == "own-ci" {
+            (S::OK, Json(json!([{"name": "sync.yml"}])))
+        } else {
+            (S::NOT_FOUND, Json(json!({"message": "not found"})))
         }
     }
 
@@ -246,7 +309,11 @@ mod tests {
         let seen = Shared::default();
         let app = Router::new()
             .route("/api/v1/repos/migrate", post(migrate))
-            .route("/api/v1/repos/{owner}/{name}", get(repo))
+            .route("/api/v1/repos/{owner}/{name}", get(repo).patch(patch_repo))
+            .route(
+                "/api/v1/repos/{owner}/{name}/contents/.forgejo/workflows",
+                get(workflows),
+            )
             .route("/api/v1/repos/{owner}/{name}/mirror-sync", post(sync))
             .with_state(seen.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -344,5 +411,39 @@ mod tests {
             err.0,
             "migrate: HTTP 409 Conflict repository already exists"
         );
+    }
+
+    #[tokio::test]
+    async fn new_mirror_without_forgejo_workflows_gets_actions_off() {
+        let (base, seen) = server().await;
+        client(&base, None)
+            .create(&request("tool", false))
+            .await
+            .unwrap();
+        assert_eq!(
+            seen.lock().unwrap().patched,
+            [("tool".to_owned(), json!({"has_actions": false}))]
+        );
+    }
+
+    #[tokio::test]
+    async fn new_mirror_with_forgejo_workflows_keeps_actions() {
+        let (base, seen) = server().await;
+        client(&base, None)
+            .create(&request("own-ci", false))
+            .await
+            .unwrap();
+        assert!(seen.lock().unwrap().patched.is_empty());
+    }
+
+    #[tokio::test]
+    async fn mirror_actions_flag_leaves_every_new_mirror_alone() {
+        let (base, seen) = server().await;
+        client(&base, None)
+            .with_mirror_actions(true)
+            .create(&request("tool", false))
+            .await
+            .unwrap();
+        assert!(seen.lock().unwrap().patched.is_empty());
     }
 }
